@@ -119,7 +119,7 @@ payment_svc ==> |Charge Card| stripe
 
 order_svc ..-> |OrderCreated Event| kafka
 kafka ..-> |Consume| notify_svc
-order_svc ~~> |Telemetry Metrics| kafka
+order_svc ..-> |Telemetry Metrics| kafka
 
 click order_svc callback "Manages customer checkout, state machine, and order life cycle."
 ```

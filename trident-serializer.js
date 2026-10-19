@@ -133,7 +133,9 @@ function serializeEdge(edge) {
     if (edge.routingMode && edge.routingMode !== 'straight') line += ` routingMode:${edge.routingMode}`;
     // Optional human-set orthogonal ports (drag-authored, editor-only feature).
     if (edge.sourcePort) line += ` sourcePort:${edge.sourcePort}`;
+    if (edge.sourcePort && Number.isFinite(edge.sourcePortAt)) line += ` sourcePortAt:${edge.sourcePortAt}`;
     if (edge.targetPort) line += ` targetPort:${edge.targetPort}`;
+    if (edge.targetPort && Number.isFinite(edge.targetPortAt)) line += ` targetPortAt:${edge.targetPortAt}`;
     // ERD crow's-foot pair — emitted last, after the orthogonal port attributes.
     if (isStoredPair) line += ` connectorType:${edge.type}`;
 

@@ -43,11 +43,17 @@ Together they render as `"Claude.ai working with Sarah"` in the live presence do
 
 ## Tool Ordering
 
-**Generating a diagram from scratch:**
-1. `get_generator_guide` — **always first, every time.** Contains critical Y-axis rules and spacing formulas. Skip it and you will produce broken output.
-2. `open_document` — read the current state before placing anything
-3. `add_container` → `add_node` → `add_connection` (in that order)
-4. `validate_trident` — check your output before stopping
+**Building a diagram live in a document** (the human gave you a share token):
+1. `open_document` — read the current state before placing anything
+2. `add_container` → `add_node` → `add_connection` (in that order)
+3. `get_document_png` — look at the result before stopping
+
+No `get_generator_guide` up front here: the server instructions and tool descriptions (including the `shapeType` catalog on `add_node`) cover live editing. Load it only for domain conventions you can't infer (BPMN / UML / flowchart layout, ERD rules, C4 palette).
+
+**Generating Trident markup as text** (no live document):
+1. `get_generator_guide` — **always first.** Contains critical Y-axis rules and spacing formulas. Skip it and you will produce broken output.
+2. Write the diagram as a ```trident code block
+3. `validate_trident` — check your output before stopping
 
 **Editing a live diagram:**
 1. `get_document_summary` — enumerate all entity IDs. **Never guess IDs.**
@@ -123,7 +129,7 @@ Never use uniform spacing sized to the largest container. Size each row independ
 
 | Mistake | Fix |
 |---------|-----|
-| Skipping `get_generator_guide` | Always call it first. Every generation session. |
+| Skipping `get_generator_guide` when writing markup | Always call it first when you hand back Trident code as text. (Live document sessions don't need it up front.) |
 | Guessing entity IDs | Call `get_document_summary` first. Always. |
 | Silently rewriting instead of suggesting | Use `make_suggestion`. Let the human approve. |
 | Dumping a long explanation | Use `explain` one element at a time. |

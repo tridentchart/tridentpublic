@@ -105,7 +105,7 @@ unlabeled_connector ::= "--"      (* basic line *)
                       | "==>"     (* thick arrow *)
                       | "..->"    (* dashed arrow *)
                       | ".->"     (* dotted arrow *)
-                      | "~~>"     (* wave arrow (organic / flowing, bezier-routed) *)
+                      | "~~>"     (* wave arrow (thick ribbon, bezier-routed); avoid unless explicitly requested *)
                       | "..."     (* dashed line *)
                       | ".."      (* dotted line *)
 
@@ -437,7 +437,6 @@ payment ==> |Transaction| processor
 
 %% Connections with routing modes
 api --> |Query| cache routingMode:bezier
-frontend --> |HTTPS| api routingMode:orthogonal
 ```
 
 **Properties:**
@@ -446,7 +445,7 @@ frontend --> |HTTPS| api routingMode:orthogonal
 - `routingMode:mode` - Edge routing algorithm:
   - `straight` (default) - Direct straight line
   - `bezier` - Smooth curved path using Bezier curves
-  - `orthogonal` - Right-angle paths (Manhattan routing)
+  - `orthogonal` - Right-angle paths (Manhattan routing). Avoid unless explicitly requested: every edge leaving one side of a node shares a single port, so right-angle paths stack on top of each other and are hard to follow.
 - `connectorType:<end>_to_<end>` - ERD relationship markers (crow's foot) on a `--` connection between two ERD tables, e.g. `connectorType:one_to_many` (see section 10)
 
 ---
@@ -685,7 +684,7 @@ node <field_id>[<field label>] in <id>
 
 Common pairs: `one_to_one`, `one_to_many`, `one_to_zero_or_many`, `one_to_zero_or_one`, `one_to_one_or_many`, `many_to_many`. The first end belongs to the source table, the second to the target table, so "one user has many orders" is `users -- orders connectorType:one_to_many`.
 
-`connectorType:` connections are always solid lines; do not combine them with `==`, `..->`, `~~>` or an arrow connector. `routingMode:orthogonal` may be added.
+`connectorType:` connections are always solid lines; do not combine them with `==`, `..->`, `~~>` or an arrow connector. `routingMode:orthogonal` is allowed but avoid it unless the user asks.
 
 **Example:**
 ```trident
@@ -825,7 +824,7 @@ click C callback "PostgreSQL database"
 - Routing modes control edge rendering:
   - `straight` (default) - Direct line
   - `bezier` - Curved paths
-  - `orthogonal` - Right-angle paths
+  - `orthogonal` - Right-angle paths (avoid unless explicitly requested)
 
 ### Shape Rules  
 - `[label]` creates **rectangle** nodes (default for most use cases)

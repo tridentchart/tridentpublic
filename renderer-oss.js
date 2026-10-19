@@ -8,6 +8,7 @@
 
 const DEFAULT_NODE_W = 120;
 const DEFAULT_NODE_H = 40;
+const LABEL_LINE_H = 15; // node label line height at font-size 12
 const CONTAINER_PADDING = 40;
 const CONTAINER_LABEL_H = 24;
 const GRID_SPACING_X = 160;
@@ -63,7 +64,7 @@ function containerChildBounds(containerId, nodes) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const n of kids) {
     const w = n.width ?? DEFAULT_NODE_W;
-    const h = n.height ?? DEFAULT_NODE_H;
+    const h = nodeHeight(n);
     minX = Math.min(minX, n.x - w / 2);
     minY = Math.min(minY, n.y - h / 2);
     maxX = Math.max(maxX, n.x + w / 2);
@@ -77,12 +78,131 @@ function containerChildBounds(containerId, nodes) {
   };
 }
 
-/** Center point of a node or container for connection routing. */
-function entityCenter(id, nodes, containerRects) {
+/** BPMN events/gateways draw their label under the marker, not inside it. */
+function isLabelBelow(n) {
+  const t = String(n.shapeType || '').toLowerCase();
+  return t.startsWith('bpmn-') && (t.includes('event') || t.includes('gateway'));
+}
+
+/** A node's label split on explicit line breaks ("\n", or a literal <br/>). */
+function labelLines(n) {
+  return String(n.label ?? n.id ?? '').split(/\n|<br\s*\/?>/i);
+}
+
+/** Node height: explicit, else tall enough for its label lines. */
+function nodeHeight(n) {
+  if (n.height != null) return n.height;
+  if (isLabelBelow(n)) return DEFAULT_NODE_H;
+  return Math.max(DEFAULT_NODE_H, labelLines(n).length * LABEL_LINE_H + 12);
+}
+
+/** <text> with one <tspan> per line; the first line's baseline is at `y`. */
+function multilineText(x, y, lines, lineH, attrs) {
+  if (lines.length <= 1) return `<text x="${x}" y="${y}" ${attrs}>${lines[0] ?? ''}</text>`;
+  const spans = lines.map((l, i) => `<tspan x="${x}" dy="${i === 0 ? 0 : lineH}">${l}</tspan>`).join('');
+  return `<text x="${x}" y="${y}" ${attrs}>${spans}</text>`;
+}
+
+/**
+ * The outline a node's shapeType is drawn with. Used for both drawing and
+ * connection clipping, so an edge always ends on the outline that is drawn.
+ */
+function outlineKind(t) {
+  if (t === 'diamond' || t === 'flowchart-decision' || t.startsWith('bpmn-gateway') || t.startsWith('uml-decision') || t === 'uml-junction' || t === 'uml-choice') return 'diamond';
+  if (t === 'flowchart-double-circle' || t === 'bpmn-end-event' || t === 'bpmn-terminate-event' || t === 'uml-final-state' || t === 'uml-flow-final') return 'double-ellipse';
+  if (t === 'circle' || t === 'ellipse' || t === 'flowchart-circle' || t.startsWith('bpmn-') && t.includes('event') || t.startsWith('uml-') && (t.includes('state') || t.includes('point') || t.includes('socket')) || t === 'drop' || t === 'organic-bubble') return 'ellipse';
+  if (t === 'cylinder' || t.startsWith('flowchart-cylinder') || t.includes('storage') || t === 'bpmn-data-store' || t === 'uml-database' || t === 'uml-datastore') return 'cylinder';
+  if (t === 'stadium' || t === 'flowchart-stadium' || t === 'flowchart-loop-limit') return 'stadium';
+  if (t === 'flowchart-subroutine' || t === 'bpmn-subprocess' || t === 'bpmn-call-activity' || t === 'uml-component') return 'subroutine';
+  if (t === 'hexagon' || t === 'flowchart-hexagon' || t === 'octagon') return 'hexagon';
+  if (t === 'parallelogram' || t === 'flowchart-parallelogram' || t === 'flowchart-manual-input') return 'parallelogram';
+  if (t === 'flowchart-parallelogram-alt') return 'parallelogram-alt';
+  if (t === 'trapezoid' || t === 'flowchart-trapezoid') return 'trapezoid';
+  if (t === 'flowchart-inv-trapezoid') return 'inv-trapezoid';
+  if (t === 'rounded-rect' || t === 'flowchart-rounded' || t.startsWith('bpmn-task') || t.endsWith('-task') || t.startsWith('uml-action') || t === 'uml-state' || t === 'uml-use-case') return 'rounded';
+  return 'rect';
+}
+
+function nodeOutline(n) {
+  const w = n.width  ?? DEFAULT_NODE_W;
+  const h = nodeHeight(n);
+  return { x: n.x ?? 0, y: n.y ?? 0, hw: w / 2, hh: h / 2, kind: outlineKind(String(n.shapeType || 'rectangle').toLowerCase()) };
+}
+
+/** Vertices of the straight-sided outlines, exactly as drawn; null for the rest. */
+function outlinePolygon({ x, y, hw, hh, kind }) {
+  switch (kind) {
+    case 'diamond':
+      return [{ x, y: y - hh }, { x: x + hw, y }, { x, y: y + hh }, { x: x - hw, y }];
+    case 'hexagon': {
+      const indent = hh * 0.5;
+      return [
+        { x: x - hw + indent, y: y - hh }, { x: x + hw - indent, y: y - hh }, { x: x + hw, y },
+        { x: x + hw - indent, y: y + hh }, { x: x - hw + indent, y: y + hh }, { x: x - hw, y },
+      ];
+    }
+    case 'parallelogram': {
+      const skew = Math.min(16, hw * 0.3);
+      return [{ x: x - hw + skew, y: y - hh }, { x: x + hw, y: y - hh }, { x: x + hw - skew, y: y + hh }, { x: x - hw, y: y + hh }];
+    }
+    case 'parallelogram-alt': {
+      const skew = Math.min(16, hw * 0.3);
+      return [{ x: x - hw, y: y - hh }, { x: x + hw - skew, y: y - hh }, { x: x + hw, y: y + hh }, { x: x - hw + skew, y: y + hh }];
+    }
+    case 'trapezoid': {
+      const inset = Math.min(16, hw * 0.25);
+      return [{ x: x - hw + inset, y: y - hh }, { x: x + hw - inset, y: y - hh }, { x: x + hw, y: y + hh }, { x: x - hw, y: y + hh }];
+    }
+    case 'inv-trapezoid': {
+      const inset = Math.min(16, hw * 0.25);
+      return [{ x: x - hw, y: y - hh }, { x: x + hw, y: y - hh }, { x: x + hw - inset, y: y + hh }, { x: x - hw + inset, y: y + hh }];
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Point where the ray from the outline's center toward `toward` crosses the
+ * drawn outline. Connections end here instead of at the center, so the
+ * node (drawn on top) no longer hides the arrowhead.
+ */
+function clipToOutline(o, toward) {
+  const dx = toward.x - o.x;
+  const dy = toward.y - o.y;
+  if ((dx === 0 && dy === 0) || o.hw <= 0 || o.hh <= 0) return { x: o.x, y: o.y };
+
+  let t;
+  const poly = outlinePolygon(o);
+  if (poly) {
+    // Smallest positive ray parameter over the edges (outlines are convex).
+    t = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const ex = b.x - a.x, ey = b.y - a.y;
+      const den = dx * ey - dy * ex;
+      if (den === 0) continue;
+      const ti = ((a.x - o.x) * ey - (a.y - o.y) * ex) / den;
+      const si = ((a.x - o.x) * dy - (a.y - o.y) * dx) / den;
+      if (ti > 0 && si >= 0 && si <= 1 && ti < t) t = ti;
+    }
+    if (!isFinite(t)) return { x: o.x, y: o.y };
+  } else if (o.kind === 'ellipse' || o.kind === 'double-ellipse') {
+    t = 1 / Math.hypot(dx / o.hw, dy / o.hh);
+  } else {
+    // Rectangular silhouettes (rounded corners and cylinder caps are close enough).
+    t = 1 / Math.max(Math.abs(dx) / o.hw, Math.abs(dy) / o.hh);
+  }
+  return { x: o.x + dx * t, y: o.y + dy * t };
+}
+
+/** Outline of a node or container for connection routing. */
+function entityOutline(id, nodes, containerRects) {
   const node = nodes.find(n => n.id === id && !n.isContainer);
-  if (node) return { x: node.x ?? 0, y: node.y ?? 0 };
+  if (node) return nodeOutline(node);
   const rect = containerRects.get(id);
-  if (rect) return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
+  if (rect) return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2, hw: rect.w / 2, hh: rect.h / 2, kind: 'rect' };
   return null;
 }
 
@@ -115,7 +235,7 @@ function generateDiagramSvg(graphData) {
     maxX = Math.max(maxX, r.x + r.w);  maxY = Math.max(maxY, r.y + r.h);
   }
   for (const n of nodes) {
-    const w = n.width ?? DEFAULT_NODE_W, h = n.height ?? DEFAULT_NODE_H;
+    const w = n.width ?? DEFAULT_NODE_W, h = nodeHeight(n);
     minX = Math.min(minX, n.x - w / 2);  minY = Math.min(minY, n.y - h / 2);
     maxX = Math.max(maxX, n.x + w / 2);  maxY = Math.max(maxY, n.y + h / 2);
   }
@@ -165,7 +285,7 @@ function generateDiagramSvg(graphData) {
   // Arrow marker definition
   parts.push(
     '<defs>',
-    `  <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto">`,
+    `  <marker id="arr" markerWidth="9" markerHeight="9" refX="9" refY="3.5" orient="auto">`,
     `    <path d="M0,0 L0,7 L9,3.5 z" fill="${CONN_COLOR}"/>`,
     '  </marker>',
     '</defs>',
@@ -187,12 +307,14 @@ function generateDiagramSvg(graphData) {
   for (const conn of connections) {
     const srcId = conn.source?.id ?? conn.source;
     const dstId = conn.target?.id ?? conn.target;
-    const src = entityCenter(srcId, nodes, containerRects);
-    const dst = entityCenter(dstId, nodes, containerRects);
-    if (!src || !dst) continue;
+    const srcOutline = entityOutline(srcId, nodes, containerRects);
+    const dstOutline = entityOutline(dstId, nodes, containerRects);
+    if (!srcOutline || !dstOutline) continue;
+    const srcC = { x: srcOutline.x, y: srcOutline.y };
+    const dstC = { x: dstOutline.x, y: dstOutline.y };
 
     const lbl         = conn.label ? esc(clip(String(conn.label), 80)) : '';
-    const mx          = (src.x + dst.x) / 2, my = (src.y + dst.y) / 2;
+    const mx          = (srcC.x + dstC.x) / 2, my = (srcC.y + dstC.y) / 2;
     const strokeColor = conn.color ?? CONN_COLOR;
     const isDashed    = conn.type?.includes('dashed') || conn.type?.includes('dotted');
     const dashAttr    = isDashed ? ' stroke-dasharray="6,3"' : '';
@@ -203,15 +325,20 @@ function generateDiagramSvg(graphData) {
     const isCurved    = conn.type?.includes('wave') || conn.routingMode === 'bezier';
 
     if (isCurved) {
-      const dx = dst.x - src.x, dy = dst.y - src.y;
+      const dx = dstC.x - srcC.x, dy = dstC.y - srcC.y;
       const len = Math.hypot(dx, dy) || 1;
       const off = Math.min(60, len * 0.2); // perpendicular arc height
       const cxp = mx + (-dy / len) * off;
       const cyp = my + (dx / len) * off;
+      // The curve leaves/arrives along its control point, so clip toward it.
+      const src = clipToOutline(srcOutline, { x: cxp, y: cyp });
+      const dst = clipToOutline(dstOutline, { x: cxp, y: cyp });
       parts.push(
         `<path d="M${src.x},${src.y} Q${cxp},${cyp} ${dst.x},${dst.y}" fill="none" stroke="${strokeColor}" stroke-width="1.5"${dashAttr}${markerAttr}/>`,
       );
     } else {
+      const src = clipToOutline(srcOutline, dstC);
+      const dst = clipToOutline(dstOutline, srcC);
       parts.push(
         `<line x1="${src.x}" y1="${src.y}" x2="${dst.x}" y2="${dst.y}" stroke="${strokeColor}" stroke-width="1.5"${dashAttr}${markerAttr}/>`,
       );
@@ -226,116 +353,125 @@ function generateDiagramSvg(graphData) {
   // --- Nodes ---
   for (const n of nodes) {
     const w      = n.width  ?? DEFAULT_NODE_W;
-    const h      = n.height ?? DEFAULT_NODE_H;
+    const h      = nodeHeight(n);
     const fill   = n.color        ?? NODE_FILL;
     const stroke = n.outlineColor ?? NODE_STROKE;
     const textColor = n.textColor ?? TEXT_DARK;
     const shapeType = String(n.shapeType || 'rectangle').toLowerCase();
     const cx = n.x, cy = n.y, hw = w / 2, hh = h / 2;
 
-    const isBpmnEventOrGateway = shapeType.startsWith('bpmn-') && (shapeType.includes('event') || shapeType.includes('gateway'));
+    const isBpmnEventOrGateway = isLabelBelow(n);
     const labelY = isBpmnEventOrGateway ? (cy + hh + 14) : (cy + 4);
-    const label  = esc(clip(String(n.label ?? n.id ?? ''), isBpmnEventOrGateway ? 120 : (w - 12)));
+    const lines  = labelLines(n).map(l => esc(clip(l, isBpmnEventOrGateway ? 120 : (w - 12))));
+    // Below-labels grow downward from under the marker; inside labels stay
+    // centred on the single-line baseline.
+    const nodeLabel = (baseY, fontSize) => {
+      const lineH = fontSize + 3;
+      const y0 = isBpmnEventOrGateway ? baseY : baseY - ((lines.length - 1) * lineH) / 2;
+      return multilineText(cx, y0, lines, lineH, `text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="${fontSize}" fill="${textColor}"`);
+    };
+
+    const kind = outlineKind(shapeType);
 
     // Diamond / Rhombus
-    if (shapeType === 'diamond' || shapeType === 'flowchart-decision' || shapeType.startsWith('bpmn-gateway') || shapeType.startsWith('uml-decision') || shapeType === 'uml-junction' || shapeType === 'uml-choice') {
+    if (kind === 'diamond') {
       parts.push(
         `<polygon points="${cx},${cy - hh} ${cx + hw},${cy} ${cx},${cy + hh} ${cx - hw},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${labelY}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11" fill="${textColor}">${label}</text>`,
+        nodeLabel(labelY, 11),
       );
     }
     // Double Circle
-    else if (shapeType === 'flowchart-double-circle' || shapeType === 'bpmn-end-event' || shapeType === 'bpmn-terminate-event' || shapeType === 'uml-final-state' || shapeType === 'uml-flow-final') {
+    else if (kind === 'double-ellipse') {
       parts.push(
         `<ellipse cx="${cx}" cy="${cy}" rx="${hw}" ry="${hh}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
         `<ellipse cx="${cx}" cy="${cy}" rx="${Math.max(2, hw - 4)}" ry="${Math.max(2, hh - 4)}" fill="none" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${labelY}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11" fill="${textColor}">${label}</text>`,
+        nodeLabel(labelY, 11),
       );
     }
     // Circle / Ellipse
-    else if (shapeType === 'circle' || shapeType === 'ellipse' || shapeType === 'flowchart-circle' || shapeType.startsWith('bpmn-') && shapeType.includes('event') || shapeType.startsWith('uml-') && (shapeType.includes('state') || shapeType.includes('point') || shapeType.includes('socket')) || shapeType === 'drop' || shapeType === 'organic-bubble') {
+    else if (kind === 'ellipse') {
       parts.push(
         `<ellipse cx="${cx}" cy="${cy}" rx="${hw}" ry="${hh}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${labelY}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11" fill="${textColor}">${label}</text>`,
+        nodeLabel(labelY, 11),
       );
     }
     // Cylinder
-    else if (shapeType === 'cylinder' || shapeType.startsWith('flowchart-cylinder') || shapeType.includes('storage') || shapeType === 'bpmn-data-store' || shapeType === 'uml-database' || shapeType === 'uml-datastore') {
+    else if (kind === 'cylinder') {
       const capH = Math.min(12, hh * 0.5);
       parts.push(
         `<path d="M${cx - hw},${cy - hh + capH} L${cx - hw},${cy + hh - capH} A${hw},${capH} 0 0,0 ${cx + hw},${cy + hh - capH} L${cx + hw},${cy - hh + capH} Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
         `<ellipse cx="${cx}" cy="${cy - hh + capH}" rx="${hw}" ry="${capH}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11" fill="${textColor}">${label}</text>`,
+        nodeLabel(cy + 4, 11),
       );
     }
     // Stadium
-    else if (shapeType === 'stadium' || shapeType === 'flowchart-stadium' || shapeType === 'flowchart-loop-limit') {
+    else if (kind === 'stadium') {
       parts.push(
         `<rect x="${cx - hw}" y="${cy - hh}" width="${w}" height="${h}" rx="${hh}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="12" fill="${textColor}">${label}</text>`,
+        nodeLabel(cy + 4, 12),
       );
     }
     // Subroutine
-    else if (shapeType === 'flowchart-subroutine' || shapeType === 'bpmn-subprocess' || shapeType === 'bpmn-call-activity' || shapeType === 'uml-component') {
+    else if (kind === 'subroutine') {
       parts.push(
         `<rect x="${cx - hw}" y="${cy - hh}" width="${w}" height="${h}" rx="2" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
         `<line x1="${cx - hw + 8}" y1="${cy - hh}" x2="${cx - hw + 8}" y2="${cy + hh}" stroke="${stroke}" stroke-width="1.5"/>`,
         `<line x1="${cx + hw - 8}" y1="${cy - hh}" x2="${cx + hw - 8}" y2="${cy + hh}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="12" fill="${textColor}">${label}</text>`,
+        nodeLabel(cy + 4, 12),
       );
     }
     // Hexagon
-    else if (shapeType === 'hexagon' || shapeType === 'flowchart-hexagon' || shapeType === 'octagon') {
+    else if (kind === 'hexagon') {
       const indent = hh * 0.5;
       parts.push(
         `<polygon points="${cx - hw + indent},${cy - hh} ${cx + hw - indent},${cy - hh} ${cx + hw},${cy} ${cx + hw - indent},${cy + hh} ${cx - hw + indent},${cy + hh} ${cx - hw},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11" fill="${textColor}">${label}</text>`,
+        nodeLabel(cy + 4, 11),
       );
     }
     // Parallelogram
-    else if (shapeType === 'parallelogram' || shapeType === 'flowchart-parallelogram' || shapeType === 'flowchart-manual-input') {
+    else if (kind === 'parallelogram') {
       const skew = Math.min(16, hw * 0.3);
       parts.push(
         `<polygon points="${cx - hw + skew},${cy - hh} ${cx + hw},${cy - hh} ${cx + hw - skew},${cy + hh} ${cx - hw},${cy + hh}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11" fill="${textColor}">${label}</text>`,
+        nodeLabel(cy + 4, 11),
       );
     }
     // Parallelogram Alt
-    else if (shapeType === 'flowchart-parallelogram-alt') {
+    else if (kind === 'parallelogram-alt') {
       const skew = Math.min(16, hw * 0.3);
       parts.push(
         `<polygon points="${cx - hw},${cy - hh} ${cx + hw - skew},${cy - hh} ${cx + hw},${cy + hh} ${cx - hw + skew},${cy + hh}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11" fill="${textColor}">${label}</text>`,
+        nodeLabel(cy + 4, 11),
       );
     }
     // Trapezoid
-    else if (shapeType === 'trapezoid' || shapeType === 'flowchart-trapezoid') {
+    else if (kind === 'trapezoid') {
       const inset = Math.min(16, hw * 0.25);
       parts.push(
         `<polygon points="${cx - hw + inset},${cy - hh} ${cx + hw - inset},${cy - hh} ${cx + hw},${cy + hh} ${cx - hw},${cy + hh}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11" fill="${textColor}">${label}</text>`,
+        nodeLabel(cy + 4, 11),
       );
     }
     // Inverted Trapezoid
-    else if (shapeType === 'flowchart-inv-trapezoid') {
+    else if (kind === 'inv-trapezoid') {
       const inset = Math.min(16, hw * 0.25);
       parts.push(
         `<polygon points="${cx - hw},${cy - hh} ${cx + hw},${cy - hh} ${cx + hw - inset},${cy + hh} ${cx - hw + inset},${cy + hh}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="11" fill="${textColor}">${label}</text>`,
+        nodeLabel(cy + 4, 11),
       );
     }
     // Rounded-rect / BPMN Task / UML Action / State
-    else if (shapeType === 'rounded-rect' || shapeType === 'flowchart-rounded' || shapeType.startsWith('bpmn-task') || shapeType.endsWith('-task') || shapeType.startsWith('uml-action') || shapeType === 'uml-state' || shapeType === 'uml-use-case') {
+    else if (kind === 'rounded') {
       parts.push(
         `<rect x="${cx - hw}" y="${cy - hh}" width="${w}" height="${h}" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="12" fill="${textColor}">${label}</text>`,
+        nodeLabel(cy + 4, 12),
       );
     }
     // Default Rectangle
     else {
       parts.push(
         `<rect x="${cx - hw}" y="${cy - hh}" width="${w}" height="${h}" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
-        `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="'Segoe UI',Arial,sans-serif" font-size="12" fill="${textColor}">${label}</text>`,
+        nodeLabel(cy + 4, 12),
       );
     }
   }

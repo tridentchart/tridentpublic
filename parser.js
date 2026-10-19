@@ -372,7 +372,7 @@ export class Trident2DParserV2 {
         const bracketEnd = shapeType === 'rectangle' ? line.lastIndexOf(']') : line.lastIndexOf('}');
         const afterBrackets = bracketEnd >= 0 ? line.substring(bracketEnd + 1) : line;
 
-        const container = afterBrackets.match(/in\s+([\w-]+)/)?.[1];
+        const container = afterBrackets.match(/(?:^|\s)in\s+([\w-]+)/)?.[1];
         const color = afterBrackets.match(/color:(#[0-9A-Fa-f]{3,6})/)?.[1];
         const textColor = afterBrackets.match(/textColor:(#[0-9A-Fa-f]{3,6})/)?.[1];
         const outlineColor = afterBrackets.match(/outlineColor:(#[0-9A-Fa-f]{3,6})/)?.[1];
@@ -537,6 +537,12 @@ export class Trident2DParserV2 {
             if (sourcePortMatch && VALID_PORTS[sourcePortMatch[1]]) edge.sourcePort = sourcePortMatch[1];
             const targetPortMatch = afterConnection.match(/targetPort:(\w+)/);
             if (targetPortMatch && VALID_PORTS[targetPortMatch[1]]) edge.targetPort = targetPortMatch[1];
+            // Where along that face the drag crossed (-1 … 1 from its centre);
+            // decides which side a looping arc takes off a perpendicular face.
+            const sourcePortAtMatch = afterConnection.match(/sourcePortAt:(-?\d*\.?\d+)/);
+            if (edge.sourcePort && sourcePortAtMatch) edge.sourcePortAt = parseFloat(sourcePortAtMatch[1]);
+            const targetPortAtMatch = afterConnection.match(/targetPortAt:(-?\d*\.?\d+)/);
+            if (edge.targetPort && targetPortAtMatch) edge.targetPortAt = parseFloat(targetPortAtMatch[1]);
 
             // Optional connectorType pair — ERD crow's-foot ends, e.g.
             // `connectorType:one_to_many`. The pair value IS the model type; the
@@ -673,7 +679,7 @@ export class Trident2DParserV2 {
             ? line.indexOf(']')
             : line.indexOf('}');
         const afterBrackets = bracketEnd >= 0 ? line.substring(bracketEnd + 1) : line;
-        const container = afterBrackets.match(/in\s+(\w+)/)?.[1];
+        const container = afterBrackets.match(/(?:^|\s)in\s+(\w+)/)?.[1];
         const color = afterBrackets.match(/color:(#[0-9A-Fa-f]{3,6})/)?.[1];
         const textColor = afterBrackets.match(/textColor:(#[0-9A-Fa-f]{3,6})/)?.[1];
         const outlineColor = afterBrackets.match(/outlineColor:(#[0-9A-Fa-f]{3,6})/)?.[1];

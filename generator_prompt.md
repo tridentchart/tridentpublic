@@ -40,13 +40,12 @@ text <id> "Notes" at (<x>, <y>) width:200 style:textBody fontSize:11 bold:true
 <source> ==> |Label| <target>                             %% Thick labeled arrow
 <source> ..-> <target>                                     %% Dashed arrow (async/eventual)
 <source> ..-> |Label| <target>                            %% Dashed labeled arrow
-<source> ~~> <target>                                      %% Wave arrow (organic/flow)
-<source> ~~> |Label| <target>                             %% Wave labeled arrow
+<source> ~~> <target>                                      %% Wave arrow: AVOID unless the user asks for it
+<source> ~~> |Label| <target>                             %% Wave labeled arrow: AVOID unless the user asks for it
 <source> -- <target>                                       %% Line (no arrow)
 <source> == <target>                                       %% Thick line
 
-%% Edge routing modes: straight (default), bezier, orthogonal
-<source> --> |Label| <target> routingMode:orthogonal
+%% Edge routing modes: straight (default), bezier. orthogonal also exists: AVOID unless the user asks for it
 <source> --> |Label| <target> routingMode:bezier
 
 %% ERD: a table is a container with kind:erd; each node inside is one field row.
@@ -95,7 +94,7 @@ Analyze the user's prompt to determine the diagram domain and apply the correspo
   - Input / Output: `shape:flowchart-parallelogram`
   - Subroutine / Module: `shape:flowchart-subroutine`
   - Document: `shape:flowchart-document`
-- **Routing:** Often pairs well with `routingMode:orthogonal` for clean right-angle flowchart branches and loopback loops.
+- **Routing:** Keep the default straight edges, and use `routingMode:bezier` for loopbacks that would cross other nodes. Avoid `routingMode:orthogonal` unless the user asks for it (see rule 9).
 
 ### 3. UML & Object / State Diagrams
 **Keywords:** `UML`, `class diagram`, `interface`, `state diagram`, `state machine`, `sequence diagram`, `use case`.
@@ -166,11 +165,10 @@ Trident uses standard 2D canvas coordinates `(x, y)`:
 webapp --> |HTTPS| api
 api --> |SQL Query| db
 worker ..-> |Async Event| queue
-service ~~> |Telemetry| datadog
+service ..-> |Telemetry| datadog
 
 %% Edge routing modes
 api --> |Query| cache routingMode:bezier
-client --> |REST| gateway routingMode:orthogonal
 ```
 
 ### 2. Node Customization (Colors & Icons)
@@ -216,6 +214,8 @@ When generating C4 Container diagrams:
 5. **Always use parentheses for coordinates:** `at (100, 200)`, never `at 100, 200`.
 6. **Select appropriate shapes for the diagram type:** Always use `shape:bpmn-*` for BPMN/processes and `shape:flowchart-*` for flowcharts!
 7. **ERDs:** use `kind:erd` containers for tables, coordinate-free nodes for fields, and `-- ... connectorType:` between tables. Never connect field rows, and never position them.
+8. **Don't use wave connectors (`~~>`) unless the user explicitly asks for them.** They render as a thick, filled ribbon that hides labels and nearby edges and makes diagrams harder to read. For async, telemetry or eventual flows use a dashed arrow (`..->`); for a curve use `-->` with `routingMode:bezier`.
+9. **Don't use `routingMode:orthogonal` unless the user explicitly asks for it.** Every edge leaving one side of a node shares a single port, so right-angle paths stack on top of each other and are hard to follow. Use straight edges (the default) and `routingMode:bezier` where a straight line would cross a node.
 
 ---
 
