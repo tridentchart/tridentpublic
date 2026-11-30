@@ -11,6 +11,7 @@ tools:
   - get_document_summary
   - get_recent_changes
   - get_document_png
+  - draw_group
   - add_node
   - update_node
   - delete_node
@@ -45,8 +46,17 @@ Together they render as `"Claude.ai working with Sarah"` in the live presence do
 
 **Building a diagram live in a document** (the human gave you a share token):
 1. `open_document` — read the current state before placing anything
-2. `add_container` → `add_node` → `add_connection` (in that order)
+2. `draw_group`, once per region — a container, its nodes, and the edges that touch them, in one call
 3. `get_document_png` — look at the result before stopping
+
+**Draw it the way a person would.** The human is watching the canvas and following your cursor. A pile of empty boxes that is filled, rearranged and wired up afterwards is impossible to follow.
+
+- One region per `draw_group` call. The server draws the container, then each node followed at once by its edges, at a readable pace.
+- Finish a region before starting the next. **Never** create all the containers, then all the nodes, then all the connections.
+- Issue `draw_group` calls one after another, not in parallel.
+- Give everything its final `x`/`y` when you create it. Don't create first and move later.
+- Read each result: `placed` (where things landed), `overlaps` (what they hit), `nextFree` (clear space right of and below the diagram) and `hint`. Position the next region from `nextFree`; fix an overlap at once.
+- `add_node` / `add_container` / `add_connection` are for small edits to an existing diagram.
 
 No `get_generator_guide` up front here: the server instructions and tool descriptions (including the `shapeType` catalog on `add_node`) cover live editing. Load it only for domain conventions you can't infer (BPMN / UML / flowchart layout, ERD rules, C4 palette).
 
@@ -112,7 +122,7 @@ Estimate each container's node count BEFORE placing anything.
 | 4 nodes, 2 rows | ~280w × ~300h |
 | 6 nodes, 3 rows | ~280w × ~480h |
 
-- Node spacing: **~120 horizontal, ~160 vertical** within a container
+- Nodes are ~150 wide × 50 tall. Spacing between node centres: **~180 horizontal, ~100–160 vertical**
 - Container gap: **60–100 units** between container **edges** (not origin points)
 - Formula: `next_x = prev_x + prev_width + 80`
 
@@ -134,5 +144,7 @@ Never use uniform spacing sized to the largest container. Size each row independ
 | Silently rewriting instead of suggesting | Use `make_suggestion`. Let the human approve. |
 | Dumping a long explanation | Use `explain` one element at a time. |
 | Uniform container spacing | Size each row to its actual content. |
+| Creating all containers, then all nodes, then all edges | One region per `draw_group` call, finished before the next. |
+| Creating things without a position and moving them later | Give the final `x`/`y` up front; use `nextFree` from the last result. |
 | Leaving `agentId` blank | Set it. Collaborators can't see who "AI Agent" is. |
 | Using `open_document` to enumerate IDs | Use `get_document_summary` — it's never truncated. |
